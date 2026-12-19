@@ -98,7 +98,12 @@ def tool_summary(name: str, arguments: dict) -> str:
     if "_invalid_arguments" in arguments:
         return "(arguments are not valid JSON)"
     if name == "interactive_gui":
-        return truncate(f"{arguments.get('action', '')} {arguments.get('window_id', '')}".strip(), SUMMARY_LENGTH)
+        actions = arguments.get("actions", "")
+        first_line = actions.strip().splitlines()[0] if isinstance(actions, str) and actions.strip() else ""
+        window_id = arguments.get("window_id")
+        if isinstance(window_id, str) and window_id.strip():
+            return truncate(f"{window_id.strip()} {first_line}".strip(), SUMMARY_LENGTH)
+        return truncate(first_line, SUMMARY_LENGTH)
     key = {"bash": "command", "read_file": "path", "write_to_file": "path", "replace_in_file": "path",
            "view_image": "path", "websearch": "query"}.get(name)
     if key is not None and isinstance(arguments.get(key), str):

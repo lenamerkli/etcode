@@ -169,33 +169,31 @@ INTERACTIVE_GUI_TOOL: dict[str, Any] = {
     "function": {
         "name": "interactive_gui",
         "description": (
-            "Inspect and control windows on the VM desktop by their wmctrl -l IDs. Launch apps with bash. "
-            "List windows first, then capture screenshots or send input. See /home/agent/skills/interactive_gui.md."
+            "Inspect and control windows on the VM desktop by their wmctrl -l IDs. Launch apps with bash or "
+            "interactive_terminal. Provide comma-separated actions that are validated upfront and executed "
+            "sequentially. Focuses the target window when window_id is provided. "
+            "See /home/agent/skills/interactive_gui.md."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "action": {
+                "actions": {
                     "type": "string",
-                    "enum": ["list_windows", "screenshot", "click", "scroll", "type", "press", "hold", "move_relative"],
-                    "description": "The action to perform. Only list_windows does not need a window_id.",
+                    "description": (
+                        "Comma-separated list of GUI actions to execute sequentially "
+                        "(e.g. screenshot(),click(0.5,0.5,left)). A trailing comma is allowed. "
+                        "See `/home/agent/skills/interactive_gui.md` for syntax."
+                    ),
                 },
-                "window_id": {"type": "string", "description": "Hex ID from list_windows (wmctrl -l)."},
-                "x": {"type": "integer", "description": "Click x in client-area pixels, from the top left of the screenshot."},
-                "y": {"type": "integer", "description": "Click y in client-area pixels, from the top left of the screenshot."},
-                "button": {"type": "integer", "description": "Click button: 1 left, 2 middle, 3 right.", "default": 1},
-                "ticks": {"type": "integer", "description": "Scroll wheel ticks: negative up, positive down (1 to 10 in either direction)."},
-                "text": {"type": "string", "description": "Literal text to type, up to 256 characters."},
-                "key": {"type": "string", "description": "X11 key name or chord, e.g. w, Escape, or ctrl+l."},
-                "duration_ms": {"type": "integer", "description": "Duration of a hold (1 to 2000 milliseconds)."},
-                "dx": {"type": "integer", "description": "Horizontal mouse delta (-500 to 500)."},
-                "dy": {"type": "integer", "description": "Vertical mouse delta (-500 to 500)."},
-                "steps": {
-                    "type": "integer", "default": 1,
-                    "description": "Repeat the relative delta this many times, at 50 ms intervals (1 to 20).",
+                "window_id": {
+                    "type": "string",
+                    "description": (
+                        "Hex ID from list_windows(). Required unless the only action is list_windows() "
+                        "(ignored if set for list_windows())."
+                    ),
                 },
             },
-            "required": ["action"],
+            "required": ["actions"],
         },
     },
 }

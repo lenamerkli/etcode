@@ -75,7 +75,7 @@ def _run(name: str, args: dict[str, Any], given: dict[str, Any], context: ToolCo
             return [text_part(format_result(-1, f"cannot start the command: the directory {args['directory']} does not exist", ""))]
         return [text_part(run_bash(args["command"], args["timeout"], directory, venv, args["max_chars"], context.cancel))]
     if name == "interactive_gui":
-        return run_gui(args, context.cancel, context.client)
+        return run_gui(args, context.cancel, context.client, home)
     if name == "interactive_terminal":
         manager = context.terminal_manager
         if manager is None:
