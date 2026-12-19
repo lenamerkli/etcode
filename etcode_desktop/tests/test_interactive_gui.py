@@ -52,7 +52,7 @@ def test_parse_valid_sequences():
     parsed = gui.parse_actions(
         'screenshot(),click(0.151, 950 / 1080, left, 0.5),drag(0.1,0.2,0.8,0.9,right,0),'
         'hover(0.2,0.3),hover(0.2,0.3,1.5),hover(0.1,0.1,0.5,0.5,0.4),'
-        'move(-100,100),scroll(4, 1000/1920, 700/1080),'
+        'move(-1000,1000),scroll(4, 1000/1920, 700/1080),'
         'type("line1\\n\\"quoted\\""),press("Return"),press("ctrl+l", 0.2),'
         'wait(1.5),resize(800,600),screenshot("/tmp/out.png"),'
     )
@@ -356,3 +356,4 @@ def test_windows_screenshot_actions_and_safety(x11, tmp_path):
     subprocess.run(["wmctrl", "-i", "-c", window], check=True)
     eventually(lambda: not find("et-gui-test"))
     assert "run list_windows again" in text_of(call('press("w", 0.1)', window_id=window))
+)

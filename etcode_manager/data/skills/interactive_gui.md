@@ -55,7 +55,7 @@ hover(100/1920,400/1080),hover(0.4,0.4,0.6,0.6,1.0)
 
 ## `move`
 
-For games that look around with the mouse: move the mouse a relative integer amount (`dx`, `dy`, each −100 to 100). Start with small deltas; a game's sensitivity varies widely due to factors such as the specific game, settings, window size, and others.
+For games that look around with the mouse: move the mouse a relative integer amount (`dx`, `dy`, each −1000 to 1000). Start with small deltas, somewhere between 10 and 100. A game's sensitivity and axis varies widely due to factors such as the specific game, settings, window size, and others.
 
 ```
 move(-12,0)

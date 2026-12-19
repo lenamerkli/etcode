@@ -9,7 +9,7 @@ from etcode_backend.catalog import get_model
 from etcode_backend.config import parse_tokens
 from etcode_backend.db import connect, transaction, now
 from etcode_backend.errors import ProviderError
-from etcode_backend.providers import CancelToken, get_provider
+from etcode_backend.providers import Cancelled, CancelToken, get_provider
 from etcode_backend.search import SearchQuery
 
 
@@ -178,3 +178,54 @@ def test_small_deltas_are_not_buffered(settings, upstream):
     assert first.data == "a" and _t.monotonic() - started < 2
     gate.set()
     assert [e.kind for e in stream] == ["finish"]
+
+
+def test_cancel_token_unregister():
+    token = CancelToken()
+    called = []
+    unregister = token.on_cancel(lambda: called.append("removed"))
+    token.on_cancel(lambda: called.append("kept"))
+    unregister()
+    unregister()  # idempotent
+    token.cancel()
+    assert called == ["kept"]
+    late = []
+    unregister_late = token.on_cancel(lambda: late.append("late"))
+    unregister_late()
+    assert late == ["late"]
+
+
+def test_cancel_during_chunked_stream_is_prompt_and_safe(settings, upstream):
+    """Cancelling a blocked chunked SSE stream must abort read1 promptly without AttributeError."""
+    import time as _t
+
+    def chunked_slow(handler, body):
+        handler.send_response(200)
+        handler.send_header("Content-Type", "text/event-stream")
+        handler.send_header("Transfer-Encoding", "chunked")
+        handler.end_headers()
+        payload = b'data: {"choices":[{"delta":{"content":"a"}}]}\n\n'
+        try:
+            for _ in range(100):
+                handler.wfile.write(f"{len(payload):x}\r\n".encode() + payload + b"\r\n")
+                handler.wfile.flush()
+                _t.sleep(0.05)
+        except OSError:
+            pass
+
+    for _ in range(10):
+        upstream.script = [chunked_slow]
+        provider = get_provider("arena", settings)
+        cancel = CancelToken()
+        stream = provider.stream(get_model("arena-coding-router"), [], [], {}, lambda h: None, cancel)
+        assert next(stream).data == "a"
+        timer = threading.Timer(0.02, cancel.cancel)
+        started = _t.monotonic()
+        timer.start()
+        try:
+            with pytest.raises(Cancelled):
+                list(stream)
+        finally:
+            timer.cancel()
+        assert _t.monotonic() - started < 2.0
+

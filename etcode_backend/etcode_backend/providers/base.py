@@ -12,6 +12,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Iterator
 
 import requests
+import urllib3.exceptions
 
 from ..catalog import ModelInfo
 from ..config import Settings
@@ -24,7 +25,7 @@ RETRYABLE_STATUS = {408, 409, 425, 429, 500, 502, 503, 504, 520, 522, 524, 529}
 
 
 class CancelToken:
-    """Thread-safe cancellation flag that can close an in-flight HTTP response."""
+    """Thread-safe cancellation flag that can interrupt an in-flight HTTP response."""
 
     def __init__(self) -> None:
         self._event = threading.Event()
@@ -42,15 +43,27 @@ class CancelToken:
         for callback in callbacks:
             try:
                 callback()
-            except Exception:  # noqa: BLE001 - closing is best effort
+            except Exception:  # noqa: BLE001 - cancelling is best effort
                 pass
 
-    def on_cancel(self, callback: Callable[[], None]) -> None:
+    def on_cancel(self, callback: Callable[[], None]) -> Callable[[], None]:
         with self._lock:
             if not self._event.is_set():
                 self._callbacks.append(callback)
-                return
-        callback()
+
+                def unregister() -> None:
+                    with self._lock:
+                        try:
+                            self._callbacks.remove(callback)
+                        except ValueError:
+                            pass
+
+                return unregister
+        try:
+            callback()
+        except Exception:  # noqa: BLE001 - cancelling is best effort
+            pass
+        return lambda: None
 
     def wait(self, seconds: float) -> bool:
         return self._event.wait(seconds)
@@ -275,13 +288,31 @@ class OpenAICompatProvider:
             yielded = False
             try:
                 response = self._open(body, cancel, first_message)
-                cancel.on_cancel(response.close)
+                resp_lock = threading.Lock()
+                closed = False
+
+                def abort() -> None:
+                    # Only shut down the socket for reading; closing the response
+                    # from another thread races with read1() and clears http.client's fp.
+                    with resp_lock:
+                        if closed:
+                            return
+                        shutdown = getattr(response.raw, "shutdown", None)
+                        if shutdown is not None:
+                            shutdown()
+
+                unregister = cancel.on_cancel(abort)
                 try:
+                    if cancel.cancelled:
+                        raise _Cancelled()
                     for event in self._parse(response, cancel):
                         yielded = True
                         yield event
                 finally:
-                    response.close()
+                    unregister()
+                    with resp_lock:
+                        closed = True
+                        response.close()
                 return
             except ProviderError as exc:
                 if yielded or cancel.cancelled or not exc.retryable or attempt >= MAX_ATTEMPTS \
@@ -346,7 +377,7 @@ class OpenAICompatProvider:
                         tools.feed(delta["tool_calls"])
                     if choice.get("finish_reason"):
                         finish_reason = choice["finish_reason"]
-        except (requests.RequestException, OSError, ValueError) as exc:
+        except (requests.RequestException, urllib3.exceptions.HTTPError, OSError, ValueError) as exc:
             if cancel.cancelled:
                 raise _Cancelled() from exc
             raise ProviderError("stream_interrupted", f"{type(exc).__name__}: {exc}"[:500], retryable=True) from exc
