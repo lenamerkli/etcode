@@ -12,6 +12,7 @@ and writing new files.
 - Skills (instructions and examples for common tasks) are located in `/home/agent/skills/`. \
 Read the relevant skill before starting a task it covers.
 - Helper scripts are located in `/home/agent/scripts/`.
+- Reference material (such as wiki pages) is in `/home/agent/knowledge/`. It is read-only. Caution: some subdirectories have over 10'000 files in them. \
 
 # Tools
 - Use the provided tools to inspect and change the system instead of guessing. \

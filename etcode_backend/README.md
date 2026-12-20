@@ -56,6 +56,8 @@ Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `GET /session/<id>/stream` | SSE for the active generation, or 204 if there is none. |
 | `POST /session/<id>/cancel` | Cancels the running generation. If none is running, abandons outstanding tool calls. Returns 409 when there is nothing to cancel. |
 | `POST /session/<id>/tool-calls/<call_id>/run` | Runs one backend-owned tool call (`websearch`, ...) and returns `{"tool_call_id", "content", "duplicate", "session"}`. Refuses a call while an earlier call is unresolved (`409 tool_call_not_ready`), a client tool (`409 client_tool`), and an unknown/resolved call (`409 unknown_tool_call`); a repeat of a stored result returns it as a duplicate. |
+| `GET /knowledge` | Metadata of the read-only knowledge image: `version`, `sha256`, `size`, `file_count`, `mount_path`. Any valid token may read it. 503 `knowledge_unavailable` if the directory is missing. |
+| `GET /knowledge/image` | The knowledge image as ISO 9660 (Rock Ridge names, volume label `ETCODE_KNOWLEDGE`). Its SHA-256 is in `sha256` and the `X-Knowledge-Sha256` header. Supports `ETag` and `If-None-Match`. |
 | `POST /media/images` | Multipart field `file` (PNG/JPEG/WebP/GIF) returns `{"hash", "media_type", "mime_type"}`. |
 | `GET /media/images/<hash>` | Download an image that the same token uploaded. |
 
@@ -128,6 +130,19 @@ not streamed as events. On connect the backend replays the generation from the s
 You can send `Last-Event-ID` to resume from a later point instead. If `done` has a
 `next_generation_id` (after a backend tool or a queued message), connect again to
 follow it.
+
+## Knowledge base
+
+`ETCODE_KNOWLEDGE_DIR` (default `etcode_backend/knowledge/`) is served to every VM as read-only reference material.
+At startup the backend scans the directory (regular files only; dot-files are skipped, except `.wiki` pages whose
+titles start with a dot), and builds an ISO 9660 image in `ETCODE_DATA_DIR/knowledge/<version>.iso`. The version is
+a SHA-256 over every file's path, size and digest, so the same content always gives the same image.
+Changing a file produces a new version; superseded images are removed after a day.
+
+The image contains the directory tree and a `NOTICE.txt` that lists the licenses. The material is a mixture of
+CC BY-NC-SA 3.0, CC BY-SA 3.0 and CC BY-SA 4.0. Check the license before reusing a page.
+
+The knowledge is shared, not owner-scoped like sessions. Any valid token can read it.
 
 ## Behaviour notes
 

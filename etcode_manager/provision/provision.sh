@@ -98,6 +98,14 @@ install -m 0644 \
     "$STAGING/etc/lightdm/lightdm.conf.d/50-etcode-autologin.conf" \
     /etc/lightdm/lightdm.conf.d/50-etcode-autologin.conf
 
+# Knowledge base: the manager attaches a read-only ISO (label ETCODE_KNOWLEDGE) to each VM. Mounted at
+# /home/agent/knowledge by a unit that does not block boot when the drive is absent.
+log "installing the knowledge base mount"
+install -d -m 0755 /home/agent/knowledge
+install -m 0644 "$STAGING/etc/systemd/system/home-agent-knowledge.mount" \
+    /etc/systemd/system/home-agent-knowledge.mount
+systemctl enable home-agent-knowledge.mount
+
 log "enabling services"
 systemctl enable lightdm.service ssh.service
 systemctl set-default graphical.target

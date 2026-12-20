@@ -36,6 +36,7 @@ MANAGER_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BASE_IMAGE = MANAGER_ROOT / "out" / "etcode-base-v1-amd64.qcow2"
 LEGACY_BASE_IMAGE = MANAGER_ROOT / "build" / "debian-13-generic-amd64.qcow2"
 DEFAULT_VMS_DIR = MANAGER_ROOT / "vms"
+DEFAULT_KNOWLEDGE_CACHE_DIR = MANAGER_ROOT / "knowledge"  # downloaded knowledge images, named by SHA-256
 CONFIG_FILE = MANAGER_ROOT / "config.json"            # tracked: base_image (and legacy keys) only
 LOCAL_CONFIG_FILE = MANAGER_ROOT / "config.local.json"  # git-ignored: everything else (holds the token)
 
@@ -54,7 +55,8 @@ _SCALING_ALIASES = {
 }
 
 _CONFIG_KEYS = (
-    "base_image", "vms_dir", "ssh_public_key", "backend_url", "backend_token", "scaling", "scaling_filter",
+    "base_image", "vms_dir", "knowledge_cache_dir", "ssh_public_key", "backend_url", "backend_token", "scaling",
+    "scaling_filter",
 )
 
 
@@ -148,6 +150,7 @@ class Settings:
 
     base_image: Path = DEFAULT_BASE_IMAGE
     vms_dir: Path = DEFAULT_VMS_DIR
+    knowledge_cache_dir: Path = DEFAULT_KNOWLEDGE_CACHE_DIR
     qemu_system: Path | None = None
     qemu_img: Path | None = None
     ssh_public_key: str = ""
@@ -263,6 +266,7 @@ def load_settings() -> Settings:
     settings = Settings(
         base_image=base_image.resolve(),
         vms_dir=Path(cfg.get("vms_dir", DEFAULT_VMS_DIR)).expanduser().resolve(),
+        knowledge_cache_dir=Path(cfg.get("knowledge_cache_dir", DEFAULT_KNOWLEDGE_CACHE_DIR)).expanduser().resolve(),
         qemu_system=_find_tool("qemu-system-x86_64", "qemu-system-x86_64.exe"),
         qemu_img=_find_tool("qemu-img", "qemu-img.exe"),
         ssh_public_key=ssh_public_key,

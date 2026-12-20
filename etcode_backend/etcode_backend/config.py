@@ -55,6 +55,7 @@ def parse_tokens(raw: str) -> dict[str, str]:
 class Settings:
     api_tokens: dict[str, str] = field(default_factory=dict)
     data_dir: Path = PACKAGE_ROOT / "data"
+    knowledge_dir: Path = PACKAGE_ROOT / "knowledge"
     host: str = "0.0.0.0"
     port: int = DEFAULT_PORT
     arena_api_key: str | None = None
@@ -86,15 +87,21 @@ class Settings:
     def image_dir(self) -> Path:
         return self.data_dir / "images"
 
+    @property
+    def knowledge_image_dir(self) -> Path:
+        return self.data_dir / "knowledge"
+
     @classmethod
     def from_env(cls, env_file: str | os.PathLike | None = None) -> "Settings":
         env_path = Path(env_file) if env_file else Path(os.environ.get("ETCODE_ENV_FILE", PACKAGE_ROOT / ".env"))
         if env_path.is_file():
             load_dotenv(env_path, override=False)
         data_dir = Path(os.environ.get("ETCODE_DATA_DIR") or PACKAGE_ROOT / "data")
+        knowledge_dir = Path(os.environ.get("ETCODE_KNOWLEDGE_DIR") or PACKAGE_ROOT / "knowledge")
         return cls(
             api_tokens=parse_tokens(os.environ.get("ETCODE_API_TOKENS", "")),
             data_dir=data_dir,
+            knowledge_dir=knowledge_dir,
             host=os.environ.get("ETCODE_HOST", "0.0.0.0"),
             port=_int("ETCODE_PORT", DEFAULT_PORT),
             arena_api_key=os.environ.get("ARENA_API_KEY") or None,

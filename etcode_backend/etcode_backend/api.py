@@ -14,6 +14,7 @@ from .catalog import MODELS, get_model
 from .config import Settings
 from .db import connect, initialize, loads
 from .errors import APIError
+from .knowledge import KnowledgeService, KnowledgeUnavailable
 from .media import image_path, image_record, save_image
 from .schemas import ModelChange, SessionCreate, SubmitBatch
 from .sessions import (cancel, change_model, create_session, list_sessions, owned_session, run_backend_tool,
@@ -64,6 +65,9 @@ def create_app(settings: Settings | None = None) -> Flask:
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = settings.max_request_bytes
     app.config["ETCODE_SETTINGS"] = settings
+    # Builds the knowledge image for the current directory contents (a no-op when it already exists).
+    knowledge = KnowledgeService(settings)
+    app.config["ETCODE_KNOWLEDGE"] = knowledge
 
     @app.before_request
     def authenticate():
@@ -219,6 +223,28 @@ def create_app(settings: Settings | None = None) -> Flask:
 
         return Response(events(), mimetype="text/event-stream",
                         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+
+    @app.get("/knowledge")
+    def knowledge_info():
+        """Metadata of the read-only knowledge image. Any valid token may read it (the material is shared)."""
+        try:
+            image = knowledge.image
+        except KnowledgeUnavailable as exc:
+            raise APIError("knowledge_unavailable", str(exc), 503) from exc
+        return jsonify(image.metadata())
+
+    @app.get("/knowledge/image")
+    def knowledge_download():
+        """The current knowledge image as ISO 9660 with Rock Ridge names. Verify it against ``sha256`` in ``GET /knowledge``."""
+        try:
+            image = knowledge.image
+        except KnowledgeUnavailable as exc:
+            raise APIError("knowledge_unavailable", str(exc), 503) from exc
+        response = send_file(image.path, mimetype=image.metadata()["media_type"], as_attachment=True,
+                             download_name=f"etcode-knowledge-{image.version[:12]}.iso", conditional=True,
+                             etag=image.version, max_age=0)
+        response.headers["X-Knowledge-Sha256"] = image.sha256
+        return response
 
     @app.post("/media/images")
     def upload_image():

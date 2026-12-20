@@ -262,3 +262,6 @@ dist-smoke/
 vms/
 etcode_backend/data/
 config.local.json
+
+# etcode-manager: downloaded knowledge images (wiki text, see etcode_manager/README.md)
+/etcode_manager/knowledge/

@@ -201,7 +201,8 @@ stage_payload() {
         "$STAGING_DIR/opt" \
         "$STAGING_DIR/etc/default" \
         "$STAGING_DIR/etc/sudoers.d" \
-        "$STAGING_DIR/etc/lightdm/lightdm.conf.d"
+        "$STAGING_DIR/etc/lightdm/lightdm.conf.d" \
+        "$STAGING_DIR/etc/systemd/system"
 
     # skills and scripts -> /home/agent/{skills,scripts}
     cp -a "$SCRIPT_DIR/data/skills" "$STAGING_DIR/home/agent/skills"
@@ -209,6 +210,10 @@ stage_payload() {
 
     # etcode tools + assets -> /opt/etcode
     cp -a "$SCRIPT_DIR/data/opt" "$STAGING_DIR/opt/etcode"
+
+    # knowledge base mount (see provision/systemd/home-agent-knowledge.mount)
+    install -m 0644 "$SCRIPT_DIR/provision/systemd/home-agent-knowledge.mount" \
+        "$STAGING_DIR/etc/systemd/system/home-agent-knowledge.mount"
 
     # Xfce panel layout -> /home/agent/.config/... (per SETTINGS.md)
     cp -a "$SCRIPT_DIR/provision/xfce4-panel.xml" \

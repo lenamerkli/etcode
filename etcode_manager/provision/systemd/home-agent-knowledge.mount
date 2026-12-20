@@ -1,0 +1,16 @@
+# The etcode knowledge base: a read-only ISO that the manager attaches to every VM as a drive labelled
+# ETCODE_KNOWLEDGE. It is wanted by local-fs.target but not required by it: a VM whose drive is missing or
+# unlabelled still boots, and the directory stays empty. Writes are impossible: the ISO is read-only.
+[Unit]
+Description=etcode knowledge base (read-only)
+RequiresMountsFor=/home/agent
+ConditionPathExists=/dev/disk/by-label/ETCODE_KNOWLEDGE
+
+[Mount]
+What=/dev/disk/by-label/ETCODE_KNOWLEDGE
+Where=/home/agent/knowledge
+Type=iso9660
+Options=ro,nosuid,nodev,noexec
+
+[Install]
+WantedBy=local-fs.target

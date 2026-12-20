@@ -62,6 +62,7 @@ class VMDisplayTest(unittest.TestCase):
             (vm_dir / "seed.iso").touch()
 
             with (patch.object(settings, "require_tools"),
+                  patch.object(VMManager, "_knowledge_for_start", return_value=Path("/cache/k.iso")),
                   patch("etcode_manager.vm._free_port", return_value=4444),
                   patch("etcode_manager.vm._free_vnc_display", return_value=(0, 5900)),
                   patch("etcode_manager.vm.QMPClient"),

@@ -31,6 +31,7 @@ from pathlib import Path
 
 from .config import Settings, normalize_backend_token, normalize_backend_url, normalize_ssh_public_key
 from .qmp import QMPClient, QMPError
+from .knowledge import KnowledgeError, cached_path, ensure_image, verify_file
 from .seed import write_seed_iso
 
 VM_JSON = "vm.json"
@@ -62,6 +63,9 @@ class VM:
     backend_url: str = ""
     backend_token: str = field(default="", repr=False)
     ssh_port: int = 0       # persistent; 0 means no forward (including in older vm.json files)
+    # SHA-256 of the knowledge image the VM was last started with (empty: never started with one).
+    knowledge_sha256: str = ""
+    knowledge_size: int = 0
 
     def __post_init__(self) -> None:
         # This value goes into a comma-separated QEMU option and must be a literal port number.
@@ -319,6 +323,7 @@ class VMManager:
         disk, seed = vm_dir / "disk.qcow2", vm_dir / "seed.iso"
         if not disk.exists() or not seed.exists():
             raise VMError(f"VM files missing in {vm_dir}")
+        knowledge = self._knowledge_for_start(vm)
 
         netdev = "user,id=net0"
         with ExitStack() as ports:
@@ -347,6 +352,7 @@ class VMManager:
             "-m", str(vm.memory_mb),
             "-drive", f"file={disk},format=qcow2,if=virtio",
             "-drive", f"file={seed},format=raw,if=virtio,readonly=on",
+            "-drive", f"file={knowledge},format=raw,if=virtio,readonly=on",
             "-device", "virtio-net-pci,netdev=net0",
             "-netdev", netdev,
             # Advertise a 1080p preferred mode to the guest via the virtual
@@ -399,6 +405,37 @@ class VMManager:
         vm.status = "running"
         self._save(vm)
         return vm
+
+    def _knowledge_for_start(self, vm: VM) -> Path:
+        """Return the newest verified knowledge image and record its hash in the VM.
+
+        Every start asks the backend, so a VM picks up new material the next time it starts. If the backend cannot
+        be reached, a VM that already has its cached image still starts with that image. A VM that has none fails
+        with a clear message. A changed hash is recorded only after the image is ready.
+        """
+        try:
+            info = ensure_image(self.settings)
+        except KnowledgeError as exc:
+            fallback = self._cached_knowledge(vm)
+            if fallback is None:
+                raise VMError(f"Knowledge base unavailable: {exc}") from exc
+            return fallback
+        if (info.sha256, info.size) != (vm.knowledge_sha256, vm.knowledge_size):
+            vm.knowledge_sha256, vm.knowledge_size = info.sha256, info.size
+            self._save(vm)
+        return info.path
+
+    def _cached_knowledge(self, vm: VM) -> Path | None:
+        """The image the VM last used, if it is still cached and intact (used only when the backend is unreachable)."""
+        if not vm.knowledge_sha256:
+            return None
+        try:
+            path = cached_path(self.settings, vm.knowledge_sha256)
+        except KnowledgeError:
+            return None
+        if not path.is_file() or not verify_file(path, vm.knowledge_sha256, vm.knowledge_size):
+            return None
+        return path
 
     def stop(self, vm: VM, force: bool = False, timeout: float = 30.0) -> None:
         """Stop a VM: ACPI powerdown first, then QMP quit, then kill.

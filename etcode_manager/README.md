@@ -123,6 +123,24 @@ rebuild or extra guest software is needed. Neither filter can recover detail onc
 only a few pixels high; enlarging the window or lowering the resolution in the guest's Display
 settings can still help on small screens.
 
+## Knowledge base
+
+Every VM gets the backend's knowledge base as a read-only drive (ISO, label `ETCODE_KNOWLEDGE`) and mounts it at
+`/home/agent/knowledge`. The manager fetches the image from `GET /knowledge/image`, verifies its SHA-256 against
+`GET /knowledge` and keeps it in `knowledge/<sha256>.iso` next to `vms/` (`knowledge_cache_dir` in
+`config.local.json` changes this).
+
+* **Updates:** each VM start asks the backend for the newest image, so a VM sees new material the next time it is
+  started. A running VM keeps the image it was started with; the manager never restarts a VM by itself.
+* **Backend unreachable:** a VM that has its image cached still starts with it. A VM without one fails to start with
+  a message that names the problem.
+* **Unchanged data:** the image is only downloaded when its hash changes.
+* **Read-only:** the ISO is attached with `readonly=on` and mounted with `ro,nosuid,nodev,noexec`, so the agent cannot
+  change it.
+
+The mount is `provision/systemd/home-agent-knowledge.mount`. It is not required by boot, so a VM without the drive
+still starts. Rebuild the base image (`build_image.sh`) to include the mount in new images.
+
 ## Configuration (`config.json`, `config.local.json`, optional)
 
 `config.json` is tracked by git and holds only the template image:
