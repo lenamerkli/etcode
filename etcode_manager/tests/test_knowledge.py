@@ -109,6 +109,25 @@ class KnowledgeFetchTest(unittest.TestCase):
         with self.assertRaisesRegex(KnowledgeError, "No backend URL"):
             fetch_info(self.settings)
 
+    def test_qemu_host_alias_is_rewritten_to_loopback_only(self):
+        from etcode_manager.knowledge import _endpoint
+
+        cases = (
+            ("http://10.0.2.2:8765", "http://127.0.0.1:8765/knowledge"),
+            ("https://10.0.2.2:8443/api/", "https://127.0.0.1:8443/api/knowledge"),
+            ("http://10.0.2.2", "http://127.0.0.1/knowledge"),
+            ("http://192.168.1.10:8765", "http://192.168.1.10:8765/knowledge"),
+            ("http://10.0.2.20:8765", "http://10.0.2.20:8765/knowledge"),
+            ("http://10.0.2.2.example.com:8765", "http://10.0.2.2.example.com:8765/knowledge"),
+            ("https://backend.example/prefix/", "https://backend.example/prefix/knowledge"),
+        )
+        for backend_url, expected in cases:
+            with self.subTest(backend_url=backend_url):
+                s = Settings(vms_dir=self.vms, knowledge_cache_dir=self.cache,
+                             backend_url=backend_url, backend_token="tok-ok")
+                self.assertEqual(_endpoint(s, "/knowledge"), expected)
+                self.assertEqual(s.backend_url, backend_url)
+
     def test_hash_mismatch_discards_download(self):
         info = fetch_info(self.settings)
         wrong = knowledge.KnowledgeInfo(sha256="0" * 64, size=info.size, version="", file_count=0,

@@ -170,7 +170,11 @@ class Worker:
             if cancel.cancelled:
                 raise Cancelled()
             hist = history(con, sid)
-            tools = tools_for(bool(session["websearch"]), model.supports_images)
+            tools = tools_for(
+                bool(session["websearch"]),
+                model.supports_images,
+                knowledge_search=bool(session["knowledge_search"]),
+            )
             for event in provider.stream(model, hist, tools, options, load_image, cancel):
                 if event.kind in ("text", "reasoning"):
                     (text if event.kind == "text" else reasoning).append(event.data)

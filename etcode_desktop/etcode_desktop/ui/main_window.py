@@ -38,6 +38,8 @@ KV_SPLITTER = "splitter_sizes"
 KV_LAST_MODEL = "last_model"
 KV_SHOW_ARCHIVED = "show_archived_sessions"
 KV_LAST_OPTIONS = "last_options"
+KV_LAST_KNOWLEDGE_SEARCH = "last_knowledge_search"
+KV_LAST_KNOWLEDGE_MODEL = "last_knowledge_model"
 SIDEBAR_RELOAD_DELAY_MS = 150  # several sessions can report at the same moment
 MAX_RESUMED_SESSIONS = 20  # sessions that were busy when the app started are picked up again, up to this many
 
@@ -378,16 +380,38 @@ class MainWindow(QMainWindow):
     def _open_new_session_dialog(self, models: list) -> None:
         assert self._store is not None and self._bridge is not None
         last_options = SessionOptions.from_json(self._store.kv_get(KV_LAST_OPTIONS))
-        dialog = NewSessionDialog(models, self._store.kv_get(KV_LAST_MODEL), self, last_options)
+        last_knowledge_search = bool(self._store.kv_get(KV_LAST_KNOWLEDGE_SEARCH, False))
+        last_knowledge_model = self._store.kv_get(KV_LAST_KNOWLEDGE_MODEL)
+        dialog = NewSessionDialog(
+            models,
+            self._store.kv_get(KV_LAST_MODEL),
+            self,
+            last_options,
+            last_knowledge_search=last_knowledge_search,
+            last_knowledge_model=last_knowledge_model if isinstance(last_knowledge_model, str) else None,
+        )
         if dialog.exec() != NewSessionDialog.DialogCode.Accepted:
             return
         model = dialog.model_name()
         if model is None:
             return
         options = dialog.options()
+        knowledge_search = dialog.knowledge_search()
+        knowledge_model = dialog.knowledge_model()
         self._store.kv_set(KV_LAST_MODEL, model)
         self._store.kv_set(KV_LAST_OPTIONS, options.to_json())
-        self._bridge.create_session(model, dialog.websearch(), options)
+        self._store.kv_set(KV_LAST_KNOWLEDGE_SEARCH, knowledge_search)
+        if knowledge_model is not None:
+            self._store.kv_set(KV_LAST_KNOWLEDGE_MODEL, knowledge_model)
+        else:
+            self._store.kv_delete(KV_LAST_KNOWLEDGE_MODEL)
+        self._bridge.create_session(
+            model,
+            dialog.websearch(),
+            options,
+            knowledge_search=knowledge_search,
+            knowledge_model=knowledge_model,
+        )
 
     def request_attach(self) -> None:
         if self._bridge is None:

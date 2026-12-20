@@ -78,6 +78,18 @@ class Settings:
     search_timeout: float = 20.0
     stream_poll_interval: float = 0.1
     stream_keepalive_seconds: float = 15.0
+    # Knowledge base sub-agent (read-only Docker sandbox + fixed pplx-embed-v2-late-0.6b-GGUF).
+    knowledge_agent_enabled: bool = True
+    knowledge_docker_dir: Path = PACKAGE_ROOT / "knowledge_docker"
+    knowledge_docker_image: str = "etcode_knowledge_sandbox"
+    knowledge_container_name: str = "etcode_knowledge_sandbox"
+    knowledge_default_model: str | None = None
+    knowledge_agent_max_turns: int = 15
+    knowledge_agent_timeout: float = 300.0
+    embedding_base_url: str = "http://host.docker.internal:8080"
+    embedding_api_key: str | None = None
+    embedding_length: int = 1200
+    embedding_overlap: int = 150
 
     @property
     def db_path(self) -> Path:
@@ -91,6 +103,14 @@ class Settings:
     def knowledge_image_dir(self) -> Path:
         return self.data_dir / "knowledge"
 
+    @property
+    def knowledge_index_dir(self) -> Path:
+        return self.data_dir / "knowledge_index"
+
+    @property
+    def knowledge_embedding_cache_dir(self) -> Path:
+        return self.data_dir / "knowledge_embedding_cache"
+
     @classmethod
     def from_env(cls, env_file: str | os.PathLike | None = None) -> "Settings":
         env_path = Path(env_file) if env_file else Path(os.environ.get("ETCODE_ENV_FILE", PACKAGE_ROOT / ".env"))
@@ -98,6 +118,9 @@ class Settings:
             load_dotenv(env_path, override=False)
         data_dir = Path(os.environ.get("ETCODE_DATA_DIR") or PACKAGE_ROOT / "data")
         knowledge_dir = Path(os.environ.get("ETCODE_KNOWLEDGE_DIR") or PACKAGE_ROOT / "knowledge")
+        knowledge_agent_enabled = os.environ.get("ETCODE_KNOWLEDGE_AGENT_ENABLED", "true").strip().lower() not in (
+            "false", "0", "no", "off"
+        )
         return cls(
             api_tokens=parse_tokens(os.environ.get("ETCODE_API_TOKENS", "")),
             data_dir=data_dir,
@@ -118,4 +141,15 @@ class Settings:
             stale_generation_seconds=_float("ETCODE_STALE_GENERATION_SECONDS", 90.0),
             event_retention_seconds=_float("ETCODE_EVENT_RETENTION_SECONDS", 3600.0),
             provider_read_timeout=_float("ETCODE_PROVIDER_READ_TIMEOUT", 300.0),
+            knowledge_agent_enabled=knowledge_agent_enabled,
+            knowledge_docker_dir=Path(os.environ.get("ETCODE_KNOWLEDGE_DOCKER_DIR") or PACKAGE_ROOT / "knowledge_docker"),
+            knowledge_docker_image=os.environ.get("ETCODE_KNOWLEDGE_DOCKER_IMAGE", "etcode_knowledge_sandbox"),
+            knowledge_container_name=os.environ.get("ETCODE_KNOWLEDGE_CONTAINER_NAME", "etcode_knowledge_sandbox"),
+            knowledge_default_model=os.environ.get("ETCODE_KNOWLEDGE_DEFAULT_MODEL") or None,
+            knowledge_agent_max_turns=_int("ETCODE_KNOWLEDGE_AGENT_MAX_TURNS", 15),
+            knowledge_agent_timeout=_float("ETCODE_KNOWLEDGE_AGENT_TIMEOUT", 300.0),
+            embedding_base_url=os.environ.get("ETCODE_EMBEDDING_BASE_URL", "http://host.docker.internal:8080"),
+            embedding_api_key=os.environ.get("ETCODE_EMBEDDING_API_KEY") or None,
+            embedding_length=_int("ETCODE_EMBEDDING_LENGTH", 1200),
+            embedding_overlap=_int("ETCODE_EMBEDDING_OVERLAP", 150),
         )

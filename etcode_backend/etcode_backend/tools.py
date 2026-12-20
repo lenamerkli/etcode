@@ -198,17 +198,45 @@ INTERACTIVE_GUI_TOOL: dict[str, Any] = {
     },
 }
 
+SEARCH_KNOWLEDGE_TOOL: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "search_knowledge",
+        "description": (
+            "Ask a dedicated research agent to search the read-only knowledge base in /home/agent/knowledge "
+            "(using hybrid keyword and semantic late-interaction search, file reading, and read-only bash) "
+            "and return a concise answer with exact file paths, headings, line ranges, and excerpts. "
+            "Prefer this over scanning large wiki directories directly."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": (
+                        "The question or research task for the knowledge base agent. Be specific about what "
+                        "facts, formulas, recipes, mechanics, IDs, or citations you need."
+                    ),
+                },
+            },
+            "required": ["query"],
+        },
+    },
+}
+
 # Tools whose implementation lives on the backend. The client runs every call of a
 # round in model order and asks the backend to execute these through
 # POST /session/<id>/tool-calls/<call_id>/run. Add a tool here and to
 # backend_tools.execute_backend_tool; clients need no change.
-BACKEND_TOOLS = frozenset({"websearch"})
+BACKEND_TOOLS = frozenset({"websearch", "search_knowledge"})
 
 
-def tools_for(websearch: bool, supports_images: bool) -> list[dict[str, Any]]:
+def tools_for(websearch: bool, supports_images: bool, knowledge_search: bool = False) -> list[dict[str, Any]]:
     tools = copy.deepcopy(DEFAULT_TOOLS)
     if websearch:
         tools.append(copy.deepcopy(WEBSEARCH_TOOL))
+    if knowledge_search:
+        tools.append(copy.deepcopy(SEARCH_KNOWLEDGE_TOOL))
     if supports_images:
         tools.extend(copy.deepcopy([VIEWIMAGE_TOOL, INTERACTIVE_GUI_TOOL]))
     return tools

@@ -14,7 +14,8 @@ from .config import Settings
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
  id TEXT PRIMARY KEY, owner TEXT NOT NULL, model TEXT NOT NULL,
- websearch INTEGER NOT NULL, options TEXT NOT NULL, status TEXT NOT NULL,
+ websearch INTEGER NOT NULL, knowledge_search INTEGER NOT NULL DEFAULT 0,
+ knowledge_model TEXT, options TEXT NOT NULL, status TEXT NOT NULL,
  created_at REAL NOT NULL, updated_at REAL NOT NULL,
  cost_total TEXT NOT NULL DEFAULT '0', unpriced_generations INTEGER NOT NULL DEFAULT 0
 );
@@ -78,6 +79,9 @@ MIGRATIONS = [
     # cannot execute them twice. ``running_at`` makes a stale claim recoverable.
     ("pending_tool_calls", "running", "INTEGER NOT NULL DEFAULT 0"),
     ("pending_tool_calls", "running_at", "REAL"),
+    # Knowledge base sub-agent settings per session.
+    ("sessions", "knowledge_search", "INTEGER NOT NULL DEFAULT 0"),
+    ("sessions", "knowledge_model", "TEXT"),
 ]
 
 

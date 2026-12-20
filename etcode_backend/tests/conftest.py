@@ -109,6 +109,7 @@ def settings(tmp_path, upstream):
         openrouter_api_key="or-key", openrouter_base_url=upstream.url,
         worker_poll_interval=0.02, stream_poll_interval=0.02, stream_keepalive_seconds=0.5,
         stale_generation_seconds=1.0,
+        knowledge_agent_enabled=False,
     )
 
 

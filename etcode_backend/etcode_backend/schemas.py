@@ -67,10 +67,17 @@ class InferenceOptions(StrictModel):
 class SessionCreate(InferenceOptions):
     model: str
     websearch: bool = False
+    knowledge_search: bool = False
+    knowledge_model: str | None = None
 
 
 class ModelChange(StrictModel):
     model: str
+
+
+class KnowledgeSettingsChange(StrictModel):
+    knowledge_search: bool | None = None
+    knowledge_model: str | None = None
 
 
 class SubmitBatch(StrictModel):

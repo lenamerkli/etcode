@@ -49,6 +49,7 @@ class Timeouts:
     connect: float = 5.0
     read: float = 30.0
     upload_read: float = 120.0  # a large image on a slow link
+    backend_tool_read: float = 360.0  # search_knowledge runs a sub-agent on the backend
 
 
 @dataclass(frozen=True)
@@ -292,11 +293,17 @@ class BackendClient:
         model: str,
         *,
         websearch: bool = False,
+        knowledge_search: bool = False,
+        knowledge_model: str | None = None,
         temperature: float | None = None,
         max_tokens: int | None = None,
         reasoning_effort: str | None = None,
     ) -> SessionMeta:
         body: dict[str, Any] = {"model": model, "websearch": websearch}
+        if knowledge_search:
+            body["knowledge_search"] = True
+        if knowledge_model is not None:
+            body["knowledge_model"] = knowledge_model
         for key, value in (("temperature", temperature), ("max_tokens", max_tokens), ("reasoning_effort", reasoning_effort)):
             if value is not None:
                 body[key] = value
@@ -350,13 +357,16 @@ class BackendClient:
         return SubmitResult.from_dict(self._json(response))
 
     def run_tool_call(self, session_id: str, call_id: str) -> BackendToolResult:
-        """Ask the backend to run one of its own tool calls (websearch, ...) and return the result.
+        """Ask the backend to run one of its own tool calls (websearch, search_knowledge, ...) and return the result.
 
         Retried on network trouble: the backend returns the stored result as a duplicate if the
         first request was executed but its answer was lost.
         """
         path = f"/session/{self._sid(session_id)}/tool-calls/{quote(call_id, safe='')}/run"
-        return BackendToolResult.from_dict(self._json(self._call("POST", path, retry=True)))
+        return BackendToolResult.from_dict(self._json(self._call(
+            "POST", path, retry=True,
+            timeout=(self._timeouts.connect, self._timeouts.backend_tool_read),
+        )))
 
     def cancel(self, session_id: str) -> dict[str, Any]:
         """Cancel the running generation, or abandon outstanding tool calls.

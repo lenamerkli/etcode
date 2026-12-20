@@ -139,7 +139,7 @@ def test_any_valid_token_may_read_knowledge(client):
 
 def test_unavailable_when_directory_missing(tmp_path):
     settings = Settings(api_tokens=parse_tokens("alice:tok-a"), data_dir=tmp_path / "d",
-                        knowledge_dir=tmp_path / "missing")
+                        knowledge_dir=tmp_path / "missing", knowledge_agent_enabled=False)
     client = create_app(settings).test_client()
     response = client.get("/knowledge", headers=A)
     assert response.status_code == 503

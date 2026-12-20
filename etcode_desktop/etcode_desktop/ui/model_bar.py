@@ -39,6 +39,10 @@ class ModelBar(QWidget):
         self._web.setObjectName("webSearchIndicator")
         self._web.setEnabled(False)
         self._web.setToolTip("Web search is chosen when a session is created")
+        self._knowledge = QCheckBox("Knowledge")
+        self._knowledge.setObjectName("knowledgeSearchIndicator")
+        self._knowledge.setEnabled(False)
+        self._knowledge.setToolTip("Knowledge search is chosen when a session is created")
         self._effort = QComboBox()
         self._effort.setObjectName("effortPicker")
         self._effort.addItem("Effort: default", None)
@@ -56,6 +60,7 @@ class ModelBar(QWidget):
         row.setContentsMargins(8, 2, 8, 2)
         row.addWidget(self._model)
         row.addWidget(self._web)
+        row.addWidget(self._knowledge)
         row.addWidget(self._effort)
         row.addWidget(self._more)
         row.addStretch(1)
@@ -70,6 +75,13 @@ class ModelBar(QWidget):
     def set_session(self, meta: SessionMeta | None, options: SessionOptions, can_change: bool) -> None:
         self._meta, self._options, self._can_change = meta, options, can_change and meta is not None
         self._web.setChecked(bool(meta and meta.websearch))
+        self._knowledge.setChecked(bool(meta and meta.knowledge_search))
+        if meta and meta.knowledge_search:
+            kmodel = meta.knowledge_model or "same as session / backend default"
+            kembed = meta.knowledge_embedding_model or "pplx-embed-v2-late-0.6b-GGUF"
+            self._knowledge.setToolTip(f"Knowledge LLM: {kmodel}\nEmbedding: {kembed}")
+        else:
+            self._knowledge.setToolTip("Knowledge search is chosen when a session is created")
         self._effort.setEnabled(meta is not None)
         self._more.setEnabled(meta is not None)
         self._updating = True

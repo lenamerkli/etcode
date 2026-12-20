@@ -265,11 +265,28 @@ class BackendBridge(QObject):
         self._set_state(CONNECTED)
         self.models_loaded.emit(models)
 
-    def create_session(self, model: str, websearch: bool = False, options: SessionOptions | None = None) -> None:
+    def create_session(
+        self,
+        model: str,
+        websearch: bool = False,
+        options: SessionOptions | None = None,
+        knowledge_search: bool = False,
+        knowledge_model: str | None = None,
+    ) -> None:
         assert self._sync is not None
         sync = self._sync
         overrides = options.overrides() if options is not None else {}
-        self._run(lambda: sync.create(model, websearch=websearch, **overrides), self._on_created, self._on_action_failed)
+        self._run(
+            lambda: sync.create(
+                model,
+                websearch=websearch,
+                knowledge_search=knowledge_search,
+                knowledge_model=knowledge_model,
+                **overrides,
+            ),
+            self._on_created,
+            self._on_action_failed,
+        )
 
     def _on_created(self, record: Any) -> None:
         self._set_state(CONNECTED)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import threading
 import uuid
 from decimal import Decimal
 from typing import Any
@@ -10,8 +11,10 @@ from typing import Any
 from .backend_tools import execute_backend_tool
 from .catalog import get_model
 from .config import Settings
-from .db import add_message, dumps, history, loads, now, transaction
+from .db import add_message, connect, dumps, fmt_cost, history, loads, now, transaction
 from .errors import APIError
+from .knowledge_agent import KnowledgeSearchResult
+from .knowledge_sandbox import FIXED_EMBEDDING_MODEL, KnowledgeSandbox
 from .media import validate_content
 from .prompts import default_system_prompt
 from .schemas import SessionCreate, SubmitBatch
@@ -70,6 +73,9 @@ def session_metadata(con: sqlite3.Connection, row) -> dict:
     queued = con.execute("SELECT COUNT(*) FROM inbox WHERE session_id=? AND state='queued'", (sid,)).fetchone()[0]
     active = con.execute("SELECT id FROM generations WHERE session_id=? AND status IN ('queued','running') ORDER BY created_at DESC LIMIT 1", (sid,)).fetchone()
     return {"id": sid, "model": row["model"], "websearch": bool(row["websearch"]),
+            "knowledge_search": bool(row["knowledge_search"]),
+            "knowledge_model": row["knowledge_model"],
+            "knowledge_embedding_model": FIXED_EMBEDDING_MODEL,
             "options": loads(row["options"]), "status": row["status"], "message_count": count,
             "queued_count": queued, "active_generation_id": active["id"] if active else None,
             "cost": {"currency": "USD", "total": float(Decimal(row["cost_total"])), "total_exact": row["cost_total"],
@@ -94,11 +100,17 @@ def list_sessions(con: sqlite3.Connection, owner: str, limit: int, offset: int) 
 def create_session(con: sqlite3.Connection, owner: str, request: SessionCreate) -> dict:
     if get_model(request.model) is None:
         raise APIError("unknown_model", "Unknown model", 400)
+    if request.knowledge_model is not None and get_model(request.knowledge_model) is None:
+        raise APIError("unknown_model", f"Unknown knowledge model: {request.knowledge_model}", 400)
     sid = _uuid()
     options = request.model_dump(include={"temperature", "max_tokens", "reasoning_effort"}, exclude_none=True)
     with transaction(con):
-        con.execute("INSERT INTO sessions(id,owner,model,websearch,options,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
-                    (sid, owner, request.model, int(request.websearch), dumps(options), "idle", now(), now()))
+        con.execute(
+            "INSERT INTO sessions(id,owner,model,websearch,knowledge_search,knowledge_model,options,status,created_at,updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (sid, owner, request.model, int(request.websearch), int(request.knowledge_search),
+             request.knowledge_model, dumps(options), "idle", now(), now()),
+        )
         add_message(con, sid, {"role": "system", "content": [{"type": "text", "text": default_system_prompt()}]})
         return session_metadata(con, owned_session(con, sid, owner))
 
@@ -115,6 +127,30 @@ def change_model(con: sqlite3.Connection, sid: str, owner: str, tech_name: str) 
         if row["status"] not in ("idle", "failed"):
             raise APIError("session_busy", "Cannot change model during generation or tool-call chain", 409)
         con.execute("UPDATE sessions SET model=?,updated_at=? WHERE id=?", (tech_name, now(), sid))
+        return session_metadata(con, owned_session(con, sid, owner))
+
+
+def change_knowledge_settings(
+    con: sqlite3.Connection,
+    sid: str,
+    owner: str,
+    *,
+    knowledge_search: bool | None = None,
+    knowledge_model: str | None = None,
+    update_model: bool = False,
+) -> dict:
+    if update_model and knowledge_model is not None and get_model(knowledge_model) is None:
+        raise APIError("unknown_model", f"Unknown knowledge model: {knowledge_model}", 400)
+    with transaction(con):
+        row = owned_session(con, sid, owner)
+        if row["status"] not in ("idle", "failed"):
+            raise APIError("session_busy", "Cannot change knowledge settings during generation or tool-call chain", 409)
+        new_search = int(knowledge_search) if knowledge_search is not None else row["knowledge_search"]
+        new_model = knowledge_model if update_model else row["knowledge_model"]
+        con.execute(
+            "UPDATE sessions SET knowledge_search=?,knowledge_model=?,updated_at=? WHERE id=?",
+            (new_search, new_model, now(), sid),
+        )
         return session_metadata(con, owned_session(con, sid, owner))
 
 
@@ -209,7 +245,30 @@ def submit(con: sqlite3.Connection, sid: str, owner: str, request: SubmitBatch) 
                 "session": session_metadata(con, owned_session(con, sid, owner))}
 
 
-def run_backend_tool(con: sqlite3.Connection, sid: str, owner: str, call_id: str, settings: Settings) -> dict:
+def _run_tool_heartbeat(settings: Settings, sid: str, call_id: str, stop: threading.Event) -> None:
+    """Keep ``pending_tool_calls.running_at`` fresh while a long backend tool runs."""
+    con = connect(settings)
+    try:
+        interval = max(1.0, min(15.0, BACKEND_TOOL_LEASE_SECONDS / 4.0))
+        while not stop.wait(interval):
+            con.execute(
+                "UPDATE pending_tool_calls SET running_at=? WHERE session_id=? AND call_id=? AND running=1",
+                (now(), sid, call_id),
+            )
+    except Exception:  # noqa: BLE001
+        log.exception("backend tool heartbeat failed for %s/%s", sid, call_id)
+    finally:
+        con.close()
+
+
+def run_backend_tool(
+    con: sqlite3.Connection,
+    sid: str,
+    owner: str,
+    call_id: str,
+    settings: Settings,
+    knowledge_sandbox: KnowledgeSandbox | None = None,
+) -> dict:
     """Run one backend-owned tool call, in order, and return its content and session metadata.
 
     The client calls this only for the first unresolved call of a round, but the order check
@@ -240,12 +299,43 @@ def run_backend_tool(con: sqlite3.Connection, sid: str, owner: str, call_id: str
         call_name = pending["call_name"]
         arguments = loads(pending["arguments"])
         websearch_enabled = bool(row["websearch"])
+        knowledge_search_enabled = bool(row["knowledge_search"])
+        knowledge_model = row["knowledge_model"]
+        parent_model = row["model"]
 
+    stop_heartbeat = threading.Event()
+    heartbeat: threading.Thread | None = None
+    if call_name == "search_knowledge":
+        heartbeat = threading.Thread(
+            target=_run_tool_heartbeat, args=(settings, sid, call_id, stop_heartbeat),
+            daemon=True, name=f"bt-hb-{call_id[:8]}",
+        )
+        heartbeat.start()
+
+    sub_cost: Decimal | None = None
+    sub_unpriced = 0
     try:
-        result = execute_backend_tool(call_name, arguments, websearch_enabled=websearch_enabled, settings=settings)
+        result = execute_backend_tool(
+            call_name,
+            arguments,
+            websearch_enabled=websearch_enabled,
+            settings=settings,
+            knowledge_search_enabled=knowledge_search_enabled,
+            knowledge_model=knowledge_model,
+            parent_model=parent_model,
+            knowledge_sandbox=knowledge_sandbox,
+        )
+        if isinstance(result, KnowledgeSearchResult):
+            sub_cost = result.cost
+            sub_unpriced = result.unpriced_generations
+            result = result.text
     except Exception as exc:  # noqa: BLE001 - a tool failure is a result, not a stuck barrier
         log.exception("the backend tool %s failed", call_name)
         result = f"Error: the backend tool {call_name} failed: {type(exc).__name__}: {exc}"
+    finally:
+        stop_heartbeat.set()
+        if heartbeat is not None:
+            heartbeat.join(timeout=2.0)
     content = result if isinstance(result, list) else [{"type": "text", "text": str(result)}]
 
     with transaction(con):
@@ -256,6 +346,14 @@ def run_backend_tool(con: sqlite3.Connection, sid: str, owner: str, call_id: str
         if duplicate:
             content = loads(current["result"])["content"]
         else:
+            if sub_cost is not None or sub_unpriced:
+                sess = con.execute("SELECT cost_total, unpriced_generations FROM sessions WHERE id=?", (sid,)).fetchone()
+                total = Decimal(sess["cost_total"]) + (sub_cost or Decimal(0))
+                unpriced = int(sess["unpriced_generations"]) + sub_unpriced
+                con.execute(
+                    "UPDATE sessions SET cost_total=?, unpriced_generations=? WHERE id=?",
+                    (fmt_cost(total), unpriced, sid),
+                )
             body = {"role": "tool", "tool_call_id": call_id, "content": content}
             con.execute("UPDATE pending_tool_calls SET result=?,running=0,running_at=NULL WHERE session_id=? AND call_id=?",
                         (dumps(body), sid, call_id))

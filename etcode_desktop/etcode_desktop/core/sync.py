@@ -84,10 +84,24 @@ class SessionSync:
 
     # --- create and attach -----------------------------------------------------------------
 
-    def create(self, model: str, *, websearch: bool = False, **options: Any) -> SessionRecord:
+    def create(
+        self,
+        model: str,
+        *,
+        websearch: bool = False,
+        knowledge_search: bool = False,
+        knowledge_model: str | None = None,
+        **options: Any,
+    ) -> SessionRecord:
         """Create a session. Its id is in the store when this returns. ``options`` are temperature,
         max_tokens and reasoning_effort."""
-        meta = self._client.create_session(model, websearch=websearch, **options)
+        meta = self._client.create_session(
+            model,
+            websearch=websearch,
+            knowledge_search=knowledge_search,
+            knowledge_model=knowledge_model,
+            **options,
+        )
         try:
             record, _ = self._store.upsert_from_meta(self._scope, meta)
         except (sqlite3.Error, OSError, StoreError) as exc:

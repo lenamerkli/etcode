@@ -15,10 +15,11 @@ from .config import Settings
 from .db import connect, initialize, loads
 from .errors import APIError
 from .knowledge import KnowledgeService, KnowledgeUnavailable
+from .knowledge_sandbox import KnowledgeSandbox
 from .media import image_path, image_record, save_image
-from .schemas import ModelChange, SessionCreate, SubmitBatch
-from .sessions import (cancel, change_model, create_session, list_sessions, owned_session, run_backend_tool,
-                       session_metadata, submit)
+from .schemas import KnowledgeSettingsChange, ModelChange, SessionCreate, SubmitBatch
+from .sessions import (cancel, change_knowledge_settings, change_model, create_session, list_sessions, owned_session,
+                       run_backend_tool, session_metadata, submit)
 
 _HASH = re.compile(r"^[0-9a-f]{64}$")
 
@@ -68,6 +69,11 @@ def create_app(settings: Settings | None = None) -> Flask:
     # Builds the knowledge image for the current directory contents (a no-op when it already exists).
     knowledge = KnowledgeService(settings)
     app.config["ETCODE_KNOWLEDGE"] = knowledge
+    # Read-only Docker sandbox + automatic background indexing for the `search_knowledge` tool.
+    knowledge_sandbox = KnowledgeSandbox(settings)
+    app.config["ETCODE_KNOWLEDGE_SANDBOX"] = knowledge_sandbox
+    if settings.knowledge_agent_enabled:
+        knowledge_sandbox.start_background_indexing()
 
     @app.before_request
     def authenticate():
@@ -135,6 +141,17 @@ def create_app(settings: Settings | None = None) -> Flask:
         params = ModelChange.model_validate(_json_body())
         return jsonify(_metadata(change_model(g.db, sid, g.owner, params.model)))
 
+    @app.patch("/session/<sid>/knowledge")
+    def set_knowledge(sid: str):
+        body = _json_body()
+        params = KnowledgeSettingsChange.model_validate(body)
+        return jsonify(_metadata(change_knowledge_settings(
+            g.db, sid, g.owner,
+            knowledge_search=params.knowledge_search,
+            knowledge_model=params.knowledge_model,
+            update_model="knowledge_model" in body,
+        )))
+
     @app.get("/session/<sid>/messages")
     def all_messages(sid: str):
         owned_session(g.db, sid, g.owner)
@@ -177,8 +194,8 @@ def create_app(settings: Settings | None = None) -> Flask:
 
     @app.post("/session/<sid>/tool-calls/<call_id>/run")
     def run_tool_call(sid: str, call_id: str):
-        """Run one backend-owned tool call (websearch, ...). The client calls this in model order."""
-        result = run_backend_tool(g.db, sid, g.owner, call_id, settings)
+        """Run one backend-owned tool call (websearch, search_knowledge, ...). The client calls this in model order."""
+        result = run_backend_tool(g.db, sid, g.owner, call_id, settings, knowledge_sandbox=knowledge_sandbox)
         result["session"] = _metadata(result["session"])
         return jsonify(result)
 
@@ -231,7 +248,9 @@ def create_app(settings: Settings | None = None) -> Flask:
             image = knowledge.image
         except KnowledgeUnavailable as exc:
             raise APIError("knowledge_unavailable", str(exc), 503) from exc
-        return jsonify(image.metadata())
+        data = image.metadata()
+        data["search_agent"] = knowledge_sandbox.status()
+        return jsonify(data)
 
     @app.get("/knowledge/image")
     def knowledge_download():

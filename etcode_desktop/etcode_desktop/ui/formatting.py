@@ -105,7 +105,7 @@ def tool_summary(name: str, arguments: dict) -> str:
             return truncate(f"{window_id.strip()} {first_line}".strip(), SUMMARY_LENGTH)
         return truncate(first_line, SUMMARY_LENGTH)
     key = {"bash": "command", "read_file": "path", "write_to_file": "path", "replace_in_file": "path",
-           "view_image": "path", "websearch": "query"}.get(name)
+           "view_image": "path", "websearch": "query", "search_knowledge": "query"}.get(name)
     if key is not None and isinstance(arguments.get(key), str):
         first_line = arguments[key].strip().splitlines()[0] if arguments[key].strip() else ""
         return truncate(first_line, SUMMARY_LENGTH)

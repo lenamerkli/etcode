@@ -116,6 +116,9 @@ class SessionMeta:
     model: str
     status: str
     websearch: bool = False
+    knowledge_search: bool = False
+    knowledge_model: str | None = None
+    knowledge_embedding_model: str | None = None
     options: Mapping[str, Any] = field(default_factory=dict, compare=False, hash=False)
     message_count: int = 0
     queued_count: int = 0
@@ -135,11 +138,20 @@ class SessionMeta:
             raise ProtocolError("session 'pending_tool_calls' is not a list")
         options = data.get("options")
         title = data.get("title")
+        knowledge_model = data.get("knowledge_model")
+        knowledge_embedding_model = data.get("knowledge_embedding_model")
         return cls(
             id=str(_require(data, "id", "session")),
             model=str(_require(data, "model", "session")),
             status=str(_require(data, "status", "session")),
             websearch=bool(data.get("websearch", False)),
+            knowledge_search=bool(data.get("knowledge_search", False)),
+            knowledge_model=knowledge_model if isinstance(knowledge_model, str) and knowledge_model else None,
+            knowledge_embedding_model=(
+                knowledge_embedding_model
+                if isinstance(knowledge_embedding_model, str) and knowledge_embedding_model
+                else None
+            ),
             options=options if isinstance(options, dict) else {},
             message_count=int(data.get("message_count", 0) or 0),
             queued_count=int(data.get("queued_count", 0) or 0),

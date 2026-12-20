@@ -24,10 +24,13 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 from .config import Settings
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+# QEMU user-mode networking's alias for the host, as seen from inside a guest VM.
+_QEMU_HOST_ALIAS = "10.0.2.2"
 # Starting a VM must not hang the UI: the check of the newest version gets a short timeout. A download of the
 # image itself gets a longer one.
 CHECK_TIMEOUT_SECONDS = 5.0
@@ -61,11 +64,24 @@ def cached_path(settings: Settings, sha256: str) -> Path:
     return cache_dir(settings) / f"{sha256}.iso"
 
 
+def _host_backend_url(url: str) -> str:
+    """Rewrite QEMU's guest-side host alias (``10.0.2.2``) to ``127.0.0.1`` for host-side fetches."""
+    parts = urlsplit(url)
+    if parts.hostname != _QEMU_HOST_ALIAS:
+        return url
+    host = "127.0.0.1"
+    netloc = f"{host}:{parts.port}" if parts.port is not None else host
+    if parts.username is not None:
+        auth = parts.username if parts.password is None else f"{parts.username}:{parts.password}"
+        netloc = f"{auth}@{netloc}"
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
 def _endpoint(settings: Settings, path: str) -> str:
     base = settings.backend_url.strip().rstrip("/")
     if not base:
         raise KnowledgeError("No backend URL is configured. Set it in Settings.")
-    return base + path
+    return _host_backend_url(base) + path
 
 
 def _request(url: str, token: str, *, accept: str = "application/json", timeout: float = TIMEOUT_SECONDS):
